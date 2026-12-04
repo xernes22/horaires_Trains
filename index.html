@@ -121,7 +121,7 @@ function drawVia(){
 }
 const norm=n=>String(n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const tripCache=new Map();
-function tripStops(id){if(!tripCache.has(id))tripCache.set(id,get(`/v6/trip?tripId=${encodeURIComponent(id)}`).then(d=>{const l=(d.legs||[])[0];if(!l)throw 0;return[l.from,...(l.intermediateStops||[]),l.to]}).catch(e=>{tripCache.delete(id);throw e}));return tripCache.get(id)}
+function tripStops(id){if(!tripCache.has(id))tripCache.set(id,get(`/v6/trip?tripId=${encodeURIComponent(id)}`).then(d=>{const all=[];for(const l of(d.legs||[]))for(const p of[l.from,...(l.intermediateStops||[]),l.to]){if(!p)continue;const q=all[all.length-1];if(q&&(q.stopId&&q.stopId===p.stopId||norm(q.name)===norm(p.name))){if(p.arrival||p.scheduledArrival)all[all.length-1]={...p,departure:q.departure,scheduledDeparture:q.scheduledDeparture};continue}all.push(p)}if(!all.length)throw 0;return all}).catch(e=>{tripCache.delete(id);throw e}));return tripCache.get(id)}
 const same=(p,pl,pn)=>p.stopId===pl.id||(()=>{const a=norm(p.name);return a===pn||(pn.length>=6&&a.length>=6&&(a.includes(pn)||pn.includes(a)))})();
 async function viaFilter(items,arr,dd,onHit){
   const dn=norm(dd.name),cn=norm(cur.name),out=[],st={ok:0,fail:0};let i=0;
@@ -130,7 +130,9 @@ async function viaFilter(items,arr,dd,onHit){
     if(!pts){st.fail++;continue}st.ok++;
     const me=pts.findIndex(p=>same(p,cur,cn));
     const ix=pts.findIndex((p,k)=>same(p,dd,dn)&&(arr?k<(me<0?pts.length:me):k>me));
-    if(ix>=0){out.push({...s,_via:pts[ix]});onHit(out,st)}}};
+    const end=arr?s.tripFrom:s.tripTo;
+    if(ix>=0){out.push({...s,_via:pts[ix]});onHit(out,st)}
+    else if(end&&same({name:end.name,stopId:end.stopId},dd,dn)){out.push({...s,_via:{...end}});onHit(out,st)}}};
   await Promise.all(Array.from({length:4},()=>work()));
   return{out,st};
 }
@@ -186,9 +188,7 @@ async function openTrip(s){
   panel.innerHTML=`<div class="ph"><h3>${esc(s.displayName||s.routeShortName||'Train')} → ${esc(s.headsign||s.tripTo?.name||'')}</h3><button class="icon" id="x" aria-label="Fermer">✕</button></div><p class="empty">Chargement du trajet…</p>`;
   $('#x').onclick=closeSheet;
   try{
-    const d=await get(`/v6/trip?tripId=${encodeURIComponent(s.tripId)}`);
-    const leg=(d.legs||[])[0];if(!leg)throw new Error('trajet introuvable');
-    const pts=[leg.from,...(leg.intermediateStops||[]),leg.to];
+    const pts=await tripStops(s.tripId);const leg={from:pts[0],to:pts[pts.length-1]};
     const rows=pts.map((p,i)=>{
       const first=i===0,last=i===pts.length-1;
       const real=first?p.departure:(p.arrival||p.departure),sch=first?p.scheduledDeparture:(p.scheduledArrival||p.scheduledDeparture),dl=delay(real,sch);
