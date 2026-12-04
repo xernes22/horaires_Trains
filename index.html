@@ -79,7 +79,7 @@ footer a{color:inherit}
 <nav id="favs" class="chips" aria-label="Gares favorites"></nav>
 <main id="main"><p class="empty">Cherchez une gare, puis touchez l’étoile pour l’ajouter à vos favoris.</p></main>
 <div id="sheet" class="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
-<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</footer>
+<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.05</div></footer>
 <script>
 const API='https://api.transitous.org/api';
 const $=s=>document.querySelector(s);
@@ -110,19 +110,38 @@ function bindSearch(inp,res,pick){let st;
 bindSearch($('#q'),$('#res'),s=>openStation(s));
 document.addEventListener('click',e=>{if(!e.target.closest('.search'))document.querySelectorAll('.results').forEach(r=>r.hidden=true)});
 
-function openStation(s){if(!s)return;cur=s;dest=null;store.set('cur',s);renderFavs();draw();load()}
+function openStation(s){if(!s)return;cur=s;dest=null;optsKey='';store.set('cur',s);renderFavs();draw();load()}
 
 function drawVia(){
-  const v=$('#via'),lbl=mode==='arr'?'Arrivées en provenance de…':'Départs vers une gare… (facultatif)';
+  const v=$('#via'),lbl=mode==='arr'?'Arrivées depuis une gare desservie…':'Départs vers une gare desservie…';
   if(dest){v.innerHTML=`<span class="pill">${mode==='arr'?'Depuis':'Vers'} ${esc(dest.name)} <button id="xd" aria-label="Retirer la gare">✕</button></span>`;
     $('#xd').onclick=()=>{dest=null;drawVia();load()}}
   else{v.innerHTML=`<div class="search"><input id="qd" type="search" placeholder="${lbl}" autocomplete="off" aria-label="Gare de destination"><div id="resd" class="results" hidden></div></div>`;
-    bindSearch($('#qd'),$('#resd'),d=>{dest=d;drawVia();$('#list').innerHTML='<p class="empty">Recherche des trains…</p>';load()})}
+    const inp=$('#qd'),res=$('#resd');
+    inp.onfocus=()=>{renderOpts();res.hidden=false};inp.oninput=()=>{renderOpts();res.hidden=false};
+    res.onclick=e=>{const b=e.target.closest('button[data-id]');if(!b)return;res.hidden=true;dest={id:b.dataset.id,name:b.dataset.name};drawVia();$('#list').innerHTML='<p class="empty">Recherche des trains…</p>';load()}}
 }
 const norm=n=>String(n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+let destOpts=new Map(),optsBusy=false,optsKey='',optsTok=0;
+function renderOpts(){const res=$('#resd'),inp=$('#qd');if(!res||!inp)return;
+  const f=norm(inp.value);
+  const list=[...destOpts.values()].filter(o=>!f||norm(o.name).includes(f)).sort((a,b)=>b.n-a.n||a.name.localeCompare(b.name,'fr')).slice(0,80);
+  res.innerHTML=(list.length?list.map(o=>`<button data-id="${esc(o.id||o.name)}" data-name="${esc(o.name)}">${esc(o.name)}<small>${o.n} train${o.n>1?'s':''} de la liste</small></button>`).join(''):`<button disabled>${optsBusy?'Chargement des gares desservies…':'Aucune gare trouvée'}</button>`)+(optsBusy&&list.length?'<button disabled>Chargement…</button>':'')}
+async function buildOpts(items,arr){
+  const key=cur.id+'|'+arr+'|'+items.map(s=>s.tripId).join(',');
+  if(key===optsKey)return;optsKey=key;const tok=++optsTok;destOpts=new Map();optsBusy=true;renderOpts();
+  const cn=norm(cur.name);let i=0;
+  const work=async()=>{while(i<items.length&&tok===optsTok){const s=items[i++];try{const pts=await tripStops(s.tripId);
+    const me=pts.findIndex(p=>same(p,cur,cn));
+    const part=arr?pts.slice(0,me<0?pts.length:me):pts.slice(me+1);
+    for(const p of part){const k=norm(p.name),o=destOpts.get(k)||{id:p.stopId,name:p.name,n:0};o.n++;destOpts.set(k,o)}
+    if(tok===optsTok)renderOpts()}catch{}}};
+  await Promise.all(Array.from({length:4},()=>work()));
+  if(tok===optsTok){optsBusy=false;renderOpts()}
+}
 const tripCache=new Map();
 function tripStops(id){if(!tripCache.has(id))tripCache.set(id,get(`/v6/trip?tripId=${encodeURIComponent(id)}`).then(d=>{const all=[];for(const l of(d.legs||[]))for(const p of[l.from,...(l.intermediateStops||[]),l.to]){if(!p)continue;const q=all[all.length-1];if(q&&(q.stopId&&q.stopId===p.stopId||norm(q.name)===norm(p.name))){if(p.arrival||p.scheduledArrival)all[all.length-1]={...p,departure:q.departure,scheduledDeparture:q.scheduledDeparture};continue}all.push(p)}if(!all.length)throw 0;return all}).catch(e=>{tripCache.delete(id);throw e}));return tripCache.get(id)}
-const same=(p,pl,pn)=>p.stopId===pl.id||(()=>{const a=norm(p.name);return a===pn||(pn.length>=6&&a.length>=6&&(a.includes(pn)||pn.includes(a)))})();
+const same=(p,pl,pn)=>(pl.id&&p.stopId===pl.id)||(()=>{const a=norm(p.name);return a===pn||(pn.length>=6&&a.length>=6&&(a.includes(pn)||pn.includes(a)))})();
 async function viaFilter(items,arr,dd,onHit){
   const dn=norm(dd.name),cn=norm(cur.name),out=[],st={ok:0,fail:0};let i=0;
   const work=async()=>{while(i<items.length&&dd===dest){const s=items[i++];let pts;
@@ -146,7 +165,7 @@ function draw(){
    <div id="list"><p class="empty">Chargement…</p></div>`;
   $('#star').onclick=()=>{favs=isFav(cur.id)?favs.filter(f=>f.id!==cur.id):[...favs,cur];store.set('favs',favs);renderFavs();draw();load()};
   $('#rf').onclick=load;drawVia();
-  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;draw();load()});
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;dest=null;optsKey='';draw();load()});
   $('#rail').onchange=e=>{railOnly=e.target.checked;store.set('rail',railOnly);load()};
 }
 
@@ -177,7 +196,7 @@ async function load(){
       const {out,st}=await viaFilter(items,arr,dd,(o,st)=>{if(my===seq&&dd===dest)renderItems([...o].sort((a,b)=>k(a)-k(b)),arr,'Recherche en cours…')});
       if(my!==seq||dd!==dest)return;
       renderItems(out.sort((a,b)=>k(a)-k(b)),arr,`${st.ok} train(s) vérifié(s)${st.fail?`, ${st.fail} trajet(s) non lisible(s)`:''} sur les ${items.length} prochains.`);
-    }else renderItems(items.slice(0,40),arr);
+    }else{const shown=items.slice(0,40);renderItems(shown,arr);buildOpts(shown,arr)}
     $('#upd').textContent='Mis à jour '+hm(new Date().toISOString());
   }catch(e){if(my===seq)$('#list').innerHTML=`<p class="err">Impossible de charger les horaires (${esc(e.message)}). Vérifiez votre connexion puis touchez ↻.</p>`}
 }
