@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gares – horaires des trains</title>
+<meta name="theme-color" content="#14213d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gares">
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#14213d;--mute:#5d6b82;--line:#d8dee7;--blue:#0b4ea2;--red:#c8312b;--green:#1b7f4b;--amber:#e8a317;--r:10px;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1626;--card:#16213a;--ink:#e8edf6;--mute:#93a1ba;--line:#26345a;--blue:#6aa5ff;--red:#ff7b72;--green:#4cc38a}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);max-width:640px;margin:0 auto;min-height:100vh}
+header{padding:14px 14px 8px;position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:1.1rem;margin:0 0 8px;font-weight:700;letter-spacing:.01em}
+.search{position:relative}
+input[type=search]{width:100%;padding:12px 14px;font:inherit;border:2px solid var(--line);border-radius:var(--r);background:var(--card);color:var(--ink)}
+input[type=search]:focus{outline:none;border-color:var(--blue)}
+.results{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:0 8px 24px #0003;z-index:9;max-height:60vh;overflow-y:auto}
+.results button{display:block;width:100%;text-align:left;padding:11px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer}
+.results small{color:var(--mute);display:block}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 14px 2px;scrollbar-width:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:99px;font:inherit;font-size:.9rem;cursor:pointer}
+.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.hint{color:var(--mute);padding:6px 14px;font-size:.9rem}
+main{padding:6px 14px 40px}
+.station{display:flex;align-items:center;gap:8px;margin:10px 0 8px}
+.station h2{flex:1;margin:0;font-size:1.35rem;line-height:1.2}
+.icon{border:0;background:none;color:var(--mute);font-size:1.6rem;cursor:pointer;padding:4px 8px;line-height:1}
+.icon[aria-pressed=true]{color:var(--amber)}
+.tabs{display:flex;background:var(--line);border-radius:var(--r);padding:3px;gap:3px}
+.tabs button{flex:1;border:0;background:none;padding:9px;font:inherit;font-weight:600;color:var(--mute);border-radius:8px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #0003}
+.opts{display:flex;justify-content:space-between;align-items:center;margin:10px 0;color:var(--mute);font-size:.9rem}
+.opts label{display:flex;gap:6px;align-items:center}
+.row{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;width:100%;text-align:left;background:var(--card);border:0;border-bottom:1px solid var(--line);padding:11px 12px;color:var(--ink);font:inherit;cursor:pointer}
+.row:first-child{border-radius:var(--r) var(--r) 0 0}.row:last-child{border-radius:0 0 var(--r) var(--r);border-bottom:0}.row:only-child{border-radius:var(--r)}
+.t{font-variant-numeric:tabular-nums;font-weight:700;font-size:1.25rem}
+.t s{display:block;font-size:.75rem;font-weight:400;color:var(--mute)}
+.late{color:var(--red)}.ok{color:var(--green)}
+.dest{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.sub{color:var(--mute);font-size:.85rem}
+.trk{font-size:.8rem;border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--mute);white-space:nowrap}
+.cx{text-decoration:line-through;opacity:.55}
+.badge{color:var(--red);font-weight:700;font-size:.8rem}
+.empty,.err{padding:24px 12px;text-align:center;color:var(--mute)}.err{color:var(--red)}
+.sheet{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;z-index:20}
+.sheet[hidden]{display:none}
+.panel{background:var(--bg);width:100%;max-width:640px;margin:0 auto;max-height:88vh;overflow-y:auto;border-radius:16px 16px 0 0;padding:14px 14px calc(24px + env(safe-area-inset-bottom))}
+.ph{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px}
+.ph h3{flex:1;margin:0;font-size:1.15rem}
+ol.stops{list-style:none;margin:0;padding:0}
+ol.stops li{display:grid;grid-template-columns:60px 22px 1fr auto;gap:8px;align-items:center;min-height:46px}
+.dot{position:relative;align-self:stretch}
+.dot::before{content:"";position:absolute;left:10px;top:0;bottom:0;width:2px;background:var(--blue)}
+.dot::after{content:"";position:absolute;left:5px;top:50%;margin-top:-6px;width:12px;height:12px;border-radius:50%;background:var(--bg);border:3px solid var(--blue)}
+li:first-child .dot::before{top:50%}li:last-child .dot::before{bottom:50%}
+li.here{font-weight:700}li.here .dot::after{background:var(--amber);border-color:var(--amber)}
+footer{padding:0 14px 24px;color:var(--mute);font-size:.75rem}
+footer a{color:inherit}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Gares</h1>
+  <div class="search">
+    <input id="q" type="search" placeholder="Rechercher une gare" autocomplete="off" enterkeyhint="search" aria-label="Rechercher une gare">
+    <div id="res" class="results" hidden></div>
+  </div>
+</header>
+<nav id="favs" class="chips" aria-label="Gares favorites"></nav>
+<main id="main"><p class="empty">Cherchez une gare, puis touchez l’étoile pour l’ajouter à vos favoris.</p></main>
+<div id="sheet" class="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
+<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</footer>
+<script>
+const API='https://api.transitous.org/api';
+const $=s=>document.querySelector(s);
+const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let favs=store.get('favs',[]),cur=store.get('cur',null),mode='dep',railOnly=store.get('rail',true),timer,seq=0;
+const RAIL=/RAIL|LONG_DISTANCE|SUBURBAN/;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hm=iso=>iso?new Date(iso).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'–';
+const delay=(real,sch)=>real&&sch?Math.round((new Date(real)-new Date(sch))/60000):0;
+const get=async p=>{const r=await fetch(API+p);if(!r.ok)throw new Error('Erreur '+r.status);return r.json()};
+const isFav=id=>favs.some(f=>f.id===id);
+
+function renderFavs(){
+  $('#favs').innerHTML=favs.map(f=>`<button class="chip" data-id="${esc(f.id)}" ${cur&&cur.id===f.id?'aria-current="true"':''}>${esc(f.name)}</button>`).join('');
+}
+$('#favs').onclick=e=>{const b=e.target.closest('.chip');if(b)openStation(favs.find(f=>f.id===b.dataset.id))};
+
+let st;
+$('#q').oninput=e=>{clearTimeout(st);const v=e.target.value.trim();if(v.length<2){$('#res').hidden=true;return}
+  st=setTimeout(async()=>{try{
+    const m=await get(`/v1/geocode?text=${encodeURIComponent(v)}&type=STOP&language=fr`);
+    const list=m.filter(x=>x.type==='STOP').slice(0,8);
+    $('#res').innerHTML=list.length?list.map(x=>{const a=(x.areas||[]).find(a=>a.default)||(x.areas||[])[0];
+      return `<button data-id="${esc(x.id)}" data-name="${esc(x.name)}">${esc(x.name)}${a?`<small>${esc(a.name)}</small>`:''}</button>`}).join(''):'<button disabled>Aucune gare trouvée</button>';
+    $('#res').hidden=false}catch{$('#res').innerHTML='<button disabled>Recherche indisponible</button>';$('#res').hidden=false}},300)};
+$('#res').onclick=e=>{const b=e.target.closest('button[data-id]');if(!b)return;$('#res').hidden=true;$('#q').value='';openStation({id:b.dataset.id,name:b.dataset.name})};
+document.addEventListener('click',e=>{if(!e.target.closest('.search'))$('#res').hidden=true});
+
+function openStation(s){if(!s)return;cur=s;store.set('cur',s);renderFavs();draw();load()}
+
+function draw(){
+  $('#main').innerHTML=`<div class="station"><h2>${esc(cur.name)}</h2>
+   <button class="icon" id="star" aria-pressed="${isFav(cur.id)}" aria-label="Ajouter ou retirer des favoris">${isFav(cur.id)?'★':'☆'}</button>
+   <button class="icon" id="rf" aria-label="Actualiser">↻</button></div>
+   <div class="tabs" role="tablist"><button role="tab" data-m="dep" aria-selected="${mode==='dep'}">Départs</button><button role="tab" data-m="arr" aria-selected="${mode==='arr'}">Arrivées</button></div>
+   <div class="opts"><label><input type="checkbox" id="rail" ${railOnly?'checked':''}> Trains uniquement</label><span id="upd"></span></div>
+   <div id="list"><p class="empty">Chargement…</p></div>`;
+  $('#star').onclick=()=>{favs=isFav(cur.id)?favs.filter(f=>f.id!==cur.id):[...favs,cur];store.set('favs',favs);renderFavs();draw();load()};
+  $('#rf').onclick=load;
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;draw();load()});
+  $('#rail').onchange=e=>{railOnly=e.target.checked;store.set('rail',railOnly);load()};
+}
+
+async function load(){
+  if(!cur)return;clearInterval(timer);timer=setInterval(load,60000);
+  const my=++seq,arr=mode==='arr',now=Date.now();
+  const t=new Date(now+(arr?90*60000:0)).toISOString();
+  try{
+    const d=await get(`/v6/stoptimes?stopId=${encodeURIComponent(cur.id)}&n=60&arriveBy=${arr}&time=${encodeURIComponent(t)}`);
+    if(my!==seq)return;
+    let items=(d.stopTimes||[]).filter(s=>!railOnly||RAIL.test(s.mode||''));
+    const k=s=>new Date(arr?(s.place.arrival||s.place.scheduledArrival):(s.place.departure||s.place.scheduledDeparture));
+    items=items.filter(s=>k(s)>=now-5*60000).sort((a,b)=>k(a)-k(b)).slice(0,40);
+    window._items=items;
+    $('#list').innerHTML=items.length?items.map((s,i)=>{
+      const p=s.place,real=arr?p.arrival:p.departure,sch=arr?p.scheduledArrival:p.scheduledDeparture,dl=delay(real,sch),cx=s.cancelled||p.cancelled;
+      const where=arr?'de '+(s.tripFrom?.name||s.headsign||'?'):(s.headsign||s.tripTo?.name||'?');
+      const line=s.displayName||s.routeShortName||s.agencyName||'';
+      return `<button class="row" data-i="${i}"><div class="t ${dl>0?'late':''} ${cx?'cx':''}">${hm(real||sch)}${dl>0?`<s>${hm(sch)}</s>`:''}</div>
+       <div class="${cx?'cx':''}"><div class="dest">${esc(where)}</div><div class="sub">${esc(line)}${cx?' <span class="badge">Supprimé</span>':dl>0?` <span class="badge">+${dl} min</span>`:s.realTime?' <span class="ok">À l’heure</span>':''}</div></div>
+       <div>${p.track?`<span class="trk">Voie ${esc(p.track)}</span>`:''}</div></button>`}).join(''):`<p class="empty">Aucun ${arr?'train à l’arrivée':'départ'} trouvé${railOnly?'. Essayez de décocher « Trains uniquement »':''}.</p>`;
+    $('#upd').textContent='Mis à jour '+hm(new Date().toISOString());
+  }catch(e){if(my===seq)$('#list').innerHTML=`<p class="err">Impossible de charger les horaires (${esc(e.message)}). Vérifiez votre connexion puis touchez ↻.</p>`}
+}
+$('#main').addEventListener('click',e=>{const r=e.target.closest('.row');if(r)openTrip(window._items[+r.dataset.i])});
+
+async function openTrip(s){
+  const sheet=$('#sheet'),panel=$('#panel');sheet.hidden=false;
+  panel.innerHTML=`<div class="ph"><h3>${esc(s.displayName||s.routeShortName||'Train')} → ${esc(s.headsign||s.tripTo?.name||'')}</h3><button class="icon" id="x" aria-label="Fermer">✕</button></div><p class="empty">Chargement du trajet…</p>`;
+  $('#x').onclick=closeSheet;
+  try{
+    const d=await get(`/v6/trip?tripId=${encodeURIComponent(s.tripId)}`);
+    const leg=(d.legs||[])[0];if(!leg)throw new Error('trajet introuvable');
+    const pts=[leg.from,...(leg.intermediateStops||[]),leg.to];
+    const rows=pts.map((p,i)=>{
+      const first=i===0,last=i===pts.length-1;
+      const real=first?p.departure:(p.arrival||p.departure),sch=first?p.scheduledDeparture:(p.scheduledArrival||p.scheduledDeparture),dl=delay(real,sch);
+      const here=p.stopId===cur.id||p.name===cur.name;
+      return `<li class="${here?'here':''}"><span class="t ${dl>0?'late':''}" style="font-size:1rem">${hm(real||sch)}</span><span class="dot"></span><span>${esc(p.name)}</span><span>${p.track?`<span class="trk">V. ${esc(p.track)}</span>`:''}${dl>0?` <span class="badge">+${dl}</span>`:''}</span></li>`}).join('');
+    panel.innerHTML=`<div class="ph"><h3>${esc(s.displayName||s.routeShortName||'Train')} → ${esc(leg.to?.name||s.headsign||'')}<div class="sub">${esc(leg.from?.name)} → ${esc(leg.to?.name)}${s.agencyName?' · '+esc(s.agencyName):''}</div></h3><button class="icon" id="x" aria-label="Fermer">✕</button></div><ol class="stops">${rows}</ol>`;
+    $('#x').onclick=closeSheet;
+  }catch(e){panel.innerHTML+=`<p class="err">Trajet indisponible (${esc(e.message)}).</p>`;$('#x').onclick=closeSheet}
+}
+const closeSheet=()=>{$('#sheet').hidden=true};
+$('#sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+
+renderFavs();
+if(cur){draw();load()}else if(favs.length)openStation(favs[0]);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
