@@ -122,14 +122,17 @@ function drawVia(){
 const norm=n=>String(n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const tripCache=new Map();
 function tripStops(id){if(!tripCache.has(id))tripCache.set(id,get(`/v6/trip?tripId=${encodeURIComponent(id)}`).then(d=>{const l=(d.legs||[])[0];if(!l)throw 0;return[l.from,...(l.intermediateStops||[]),l.to]}).catch(e=>{tripCache.delete(id);throw e}));return tripCache.get(id)}
-async function viaFilter(items,arr){
-  const dn=norm(dest.name),cn=norm(cur.name),out=[];let i=0;
-  const work=async()=>{while(i<items.length){const s=items[i++];try{const pts=await tripStops(s.tripId);
-    const me=pts.findIndex(p=>p.stopId===cur.id||norm(p.name)===cn);
-    const ix=pts.findIndex((p,k)=>(p.stopId===dest.id||norm(p.name)===dn)&&(arr?k<(me<0?pts.length:me):k>me));
-    if(ix>=0)out.push({...s,_via:pts[ix]})}catch{}}};
-  await Promise.all(Array.from({length:6},work));
-  return out;
+const same=(p,pl,pn)=>p.stopId===pl.id||(()=>{const a=norm(p.name);return a===pn||(pn.length>=6&&a.length>=6&&(a.includes(pn)||pn.includes(a)))})();
+async function viaFilter(items,arr,dd,onHit){
+  const dn=norm(dd.name),cn=norm(cur.name),out=[],st={ok:0,fail:0};let i=0;
+  const work=async()=>{while(i<items.length&&dd===dest){const s=items[i++];let pts;
+    for(let t=0;t<3&&!pts;t++){try{pts=await tripStops(s.tripId)}catch{await new Promise(r=>setTimeout(r,400*(t+1)))}}
+    if(!pts){st.fail++;continue}st.ok++;
+    const me=pts.findIndex(p=>same(p,cur,cn));
+    const ix=pts.findIndex((p,k)=>same(p,dd,dn)&&(arr?k<(me<0?pts.length:me):k>me));
+    if(ix>=0){out.push({...s,_via:pts[ix]});onHit(out,st)}}};
+  await Promise.all(Array.from({length:4},()=>work()));
+  return{out,st};
 }
 function draw(){
   $('#main').innerHTML=`<div class="station"><h2>${esc(cur.name)}</h2>
@@ -145,26 +148,34 @@ function draw(){
   $('#rail').onchange=e=>{railOnly=e.target.checked;store.set('rail',railOnly);load()};
 }
 
-async function load(){
-  if(!cur)return;clearInterval(timer);timer=setInterval(load,60000);
-  const my=++seq,arr=mode==='arr',now=Date.now();
-  const t=new Date(now+(arr?90*60000:0)).toISOString();
-  try{
-    const d=await get(`/v6/stoptimes?stopId=${encodeURIComponent(cur.id)}&n=60&arriveBy=${arr}&time=${encodeURIComponent(t)}`);
-    if(my!==seq)return;
-    let items=(d.stopTimes||[]).filter(s=>!railOnly||RAIL.test(s.mode||''));
-    const k=s=>new Date(arr?(s.place.arrival||s.place.scheduledArrival):(s.place.departure||s.place.scheduledDeparture));
-    items=items.filter(s=>k(s)>=now-5*60000).sort((a,b)=>k(a)-k(b)).slice(0,dest?50:40);
-    if(dest){const dd=dest;items=await viaFilter(items,arr);if(my!==seq||dd!==dest)return;items.sort((a,b)=>k(a)-k(b))}
-    window._items=items;
-    $('#list').innerHTML=items.length?items.map((s,i)=>{
+function renderItems(items,arr,note){
+  window._items=items;
+  $('#list').innerHTML=(items.length?items.map((s,i)=>{
       const p=s.place,real=arr?p.arrival:p.departure,sch=arr?p.scheduledArrival:p.scheduledDeparture,dl=delay(real,sch),cx=s.cancelled||p.cancelled;
       const where=arr?'de '+(s.tripFrom?.name||s.headsign||'?'):(s.headsign||s.tripTo?.name||'?');
       const line=s.displayName||s.routeShortName||s.agencyName||'';
       const vp=s._via,via=vp?` · ${arr?'passé à':'arrive'} ${hm(arr?(vp.departure||vp.scheduledDeparture):(vp.arrival||vp.scheduledArrival))} à ${esc(vp.name)}`:'';
       return `<button class="row" data-i="${i}"><div class="t ${dl>0?'late':''} ${cx?'cx':''}">${hm(real||sch)}${dl>0?`<s>${hm(sch)}</s>`:''}</div>
        <div class="${cx?'cx':''}"><div class="dest">${esc(where)}</div><div class="sub">${esc(line)}${via}${cx?' <span class="badge">Supprimé</span>':dl>0?` <span class="badge">+${dl} min</span>`:s.realTime?' <span class="ok">À l’heure</span>':''}</div></div>
-       <div>${p.track?`<span class="trk">Voie ${esc(p.track)}</span>`:''}</div></button>`}).join(''):`<p class="empty">Aucun ${arr?'train à l’arrivée':'départ'}${dest?(arr?' depuis ':' vers ')+esc(dest.name):''} trouvé${railOnly?'. Essayez de décocher « Trains uniquement »':''}.</p>`;
+       <div>${p.track?`<span class="trk">Voie ${esc(p.track)}</span>`:''}</div></button>`}).join(''):`<p class="empty">Aucun ${arr?'train à l’arrivée':'départ'}${dest?(arr?' depuis ':' vers ')+esc(dest.name):''} trouvé${railOnly?'. Essayez de décocher « Trains uniquement »':''}.</p>`)+(note?`<p class="hint">${note}</p>`:'');
+}
+async function load(){
+  if(!cur)return;clearInterval(timer);timer=setInterval(load,60000);
+  const my=++seq,arr=mode==='arr',now=Date.now(),dd=dest;
+  const t=new Date(now+(arr?90*60000:0)).toISOString();
+  try{
+    const d=await get(`/v6/stoptimes?stopId=${encodeURIComponent(cur.id)}&n=${dd?120:60}&arriveBy=${arr}&time=${encodeURIComponent(t)}`);
+    if(my!==seq)return;
+    let items=(d.stopTimes||[]).filter(s=>!railOnly||RAIL.test(s.mode||''));
+    const k=s=>new Date(arr?(s.place.arrival||s.place.scheduledArrival):(s.place.departure||s.place.scheduledDeparture));
+    items=items.filter(s=>k(s)>=now-5*60000&&!(s.cancelled||s.place.cancelled)).sort((a,b)=>k(a)-k(b));
+    if(dd){
+      items=items.slice(0,60);
+      if(!$('#list .row'))$('#list').innerHTML='<p class="empty">Recherche des trains…</p>';
+      const {out,st}=await viaFilter(items,arr,dd,(o,st)=>{if(my===seq&&dd===dest)renderItems([...o].sort((a,b)=>k(a)-k(b)),arr,'Recherche en cours…')});
+      if(my!==seq||dd!==dest)return;
+      renderItems(out.sort((a,b)=>k(a)-k(b)),arr,`${st.ok} train(s) vérifié(s)${st.fail?`, ${st.fail} trajet(s) non lisible(s)`:''} sur les ${items.length} prochains.`);
+    }else renderItems(items.slice(0,40),arr);
     $('#upd').textContent='Mis à jour '+hm(new Date().toISOString());
   }catch(e){if(my===seq)$('#list').innerHTML=`<p class="err">Impossible de charger les horaires (${esc(e.message)}). Vérifiez votre connexion puis touchez ↻.</p>`}
 }
