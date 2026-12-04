@@ -79,13 +79,14 @@ footer a{color:inherit}
 <nav id="favs" class="chips" aria-label="Gares favorites"></nav>
 <main id="main"><p class="empty">Cherchez une gare, puis touchez l’étoile pour l’ajouter à vos favoris.</p></main>
 <div id="sheet" class="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
-<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.05</div></footer>
+<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.06</div></footer>
 <script>
 const API='https://api.transitous.org/api';
 const $=s=>document.querySelector(s);
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let favs=store.get('favs',[]),cur=store.get('cur',null),dest=null,mode='dep',railOnly=store.get('rail',true),timer,seq=0;
 const RAIL=/RAIL|LONG_DISTANCE|SUBURBAN/;
+const clean=n=>String(n??'').replace(/^\s*gare\s+(de\s+|d['’]\s*)/i,'').trim();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hm=iso=>iso?new Date(iso).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'–';
 const delay=(real,sch)=>real&&sch?Math.round((new Date(real)-new Date(sch))/60000):0;
@@ -103,7 +104,7 @@ function bindSearch(inp,res,pick){let st;
       const m=await get(`/v1/geocode?text=${encodeURIComponent(v)}&type=STOP&language=fr`);
       const list=m.filter(x=>x.type==='STOP').slice(0,8);
       res.innerHTML=list.length?list.map(x=>{const a=(x.areas||[]).find(a=>a.default)||(x.areas||[])[0];
-        return `<button data-id="${esc(x.id)}" data-name="${esc(x.name)}">${esc(x.name)}${a?`<small>${esc(a.name)}</small>`:''}</button>`}).join(''):'<button disabled>Aucune gare trouvée</button>';
+        return `<button data-id="${esc(x.id)}" data-name="${esc(clean(x.name))}">${esc(clean(x.name))}${a?`<small>${esc(a.name)}</small>`:''}</button>`}).join(''):'<button disabled>Aucune gare trouvée</button>';
       res.hidden=false}catch{res.innerHTML='<button disabled>Recherche indisponible</button>';res.hidden=false}},300)};
   res.onclick=e=>{const b=e.target.closest('button[data-id]');if(!b)return;res.hidden=true;inp.value='';pick({id:b.dataset.id,name:b.dataset.name})};
 }
@@ -121,7 +122,7 @@ function drawVia(){
     inp.onfocus=()=>{renderOpts();res.hidden=false};inp.oninput=()=>{renderOpts();res.hidden=false};
     res.onclick=e=>{const b=e.target.closest('button[data-id]');if(!b)return;res.hidden=true;dest={id:b.dataset.id,name:b.dataset.name};drawVia();$('#list').innerHTML='<p class="empty">Recherche des trains…</p>';load()}}
 }
-const norm=n=>String(n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const norm=n=>clean(n).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 let destOpts=new Map(),optsBusy=false,optsKey='',optsTok=0;
 function renderOpts(){const res=$('#resd'),inp=$('#qd');if(!res||!inp)return;
   const f=norm(inp.value);
@@ -134,7 +135,7 @@ async function buildOpts(items,arr){
   const work=async()=>{while(i<items.length&&tok===optsTok){const s=items[i++];try{const pts=await tripStops(s.tripId);
     const me=pts.findIndex(p=>same(p,cur,cn));
     const part=arr?pts.slice(0,me<0?pts.length:me):pts.slice(me+1);
-    for(const p of part){const k=norm(p.name),o=destOpts.get(k)||{id:p.stopId,name:p.name,n:0};o.n++;destOpts.set(k,o)}
+    for(const p of part){const k=norm(p.name),o=destOpts.get(k)||{id:p.stopId,name:clean(p.name),n:0};o.n++;destOpts.set(k,o)}
     if(tok===optsTok)renderOpts()}catch{}}};
   await Promise.all(Array.from({length:4},()=>work()));
   if(tok===optsTok){optsBusy=false;renderOpts()}
@@ -173,9 +174,9 @@ function renderItems(items,arr,note){
   window._items=items;
   $('#list').innerHTML=(items.length?items.map((s,i)=>{
       const p=s.place,real=arr?p.arrival:p.departure,sch=arr?p.scheduledArrival:p.scheduledDeparture,dl=delay(real,sch),cx=s.cancelled||p.cancelled;
-      const where=arr?'de '+(s.tripFrom?.name||s.headsign||'?'):(s.headsign||s.tripTo?.name||'?');
+      const where=arr?'de '+clean(s.tripFrom?.name||s.headsign||'?'):clean(s.headsign||s.tripTo?.name||'?');
       const line=s.displayName||s.routeShortName||s.agencyName||'';
-      const vp=s._via,via=vp?` · ${arr?'passé à':'arrive'} ${hm(arr?(vp.departure||vp.scheduledDeparture):(vp.arrival||vp.scheduledArrival))} à ${esc(vp.name)}`:'';
+      const vp=s._via,via=vp?` · ${arr?'passé à':'arrive'} ${hm(arr?(vp.departure||vp.scheduledDeparture):(vp.arrival||vp.scheduledArrival))} à ${esc(clean(vp.name))}`:'';
       return `<button class="row" data-i="${i}"><div class="t ${dl>0?'late':''} ${cx?'cx':''}">${hm(real||sch)}${dl>0?`<s>${hm(sch)}</s>`:''}</div>
        <div class="${cx?'cx':''}"><div class="dest">${esc(where)}</div><div class="sub">${esc(line)}${via}${cx?' <span class="badge">Supprimé</span>':dl>0?` <span class="badge">+${dl} min</span>`:s.realTime?' <span class="ok">À l’heure</span>':''}</div></div>
        <div>${p.track?`<span class="trk">Voie ${esc(p.track)}</span>`:''}</div></button>`}).join(''):`<p class="empty">Aucun ${arr?'train à l’arrivée':'départ'}${dest?(arr?' depuis ':' vers ')+esc(dest.name):''} trouvé${railOnly?'. Essayez de décocher « Trains uniquement »':''}.</p>`)+(note?`<p class="hint">${note}</p>`:'');
@@ -204,7 +205,7 @@ $('#main').addEventListener('click',e=>{const r=e.target.closest('.row');if(r)op
 
 async function openTrip(s){
   const sheet=$('#sheet'),panel=$('#panel');sheet.hidden=false;
-  panel.innerHTML=`<div class="ph"><h3>${esc(s.displayName||s.routeShortName||'Train')} → ${esc(s.headsign||s.tripTo?.name||'')}</h3><button class="icon" id="x" aria-label="Fermer">✕</button></div><p class="empty">Chargement du trajet…</p>`;
+  panel.innerHTML=`<div class="ph"><h3>${esc(s.displayName||s.routeShortName||'Train')} → ${esc(clean(s.headsign||s.tripTo?.name||''))}</h3><button class="icon" id="x" aria-label="Fermer">✕</button></div><p class="empty">Chargement du trajet…</p>`;
   $('#x').onclick=closeSheet;
   try{
     const pts=await tripStops(s.tripId);const leg={from:pts[0],to:pts[pts.length-1]};
@@ -212,8 +213,8 @@ async function openTrip(s){
       const first=i===0,last=i===pts.length-1;
       const real=first?p.departure:(p.arrival||p.departure),sch=first?p.scheduledDeparture:(p.scheduledArrival||p.scheduledDeparture),dl=delay(real,sch);
       const here=p.stopId===cur.id||p.name===cur.name||(dest&&norm(p.name)===norm(dest.name));
-      return `<li class="${here?'here':''}"><span class="t ${dl>0?'late':''}" style="font-size:1rem">${hm(real||sch)}</span><span class="dot"></span><span>${esc(p.name)}</span><span>${p.track?`<span class="trk">V. ${esc(p.track)}</span>`:''}${dl>0?` <span class="badge">+${dl}</span>`:''}</span></li>`}).join('');
-    panel.innerHTML=`<div class="ph"><h3>${esc(s.displayName||s.routeShortName||'Train')} → ${esc(leg.to?.name||s.headsign||'')}<div class="sub">${esc(leg.from?.name)} → ${esc(leg.to?.name)}${s.agencyName?' · '+esc(s.agencyName):''}</div></h3><button class="icon" id="x" aria-label="Fermer">✕</button></div><ol class="stops">${rows}</ol>`;
+      return `<li class="${here?'here':''}"><span class="t ${dl>0?'late':''}" style="font-size:1rem">${hm(real||sch)}</span><span class="dot"></span><span>${esc(clean(p.name))}</span><span>${p.track?`<span class="trk">V. ${esc(p.track)}</span>`:''}${dl>0?` <span class="badge">+${dl}</span>`:''}</span></li>`}).join('');
+    panel.innerHTML=`<div class="ph"><h3>${esc(s.displayName||s.routeShortName||'Train')} → ${esc(clean(leg.to?.name||s.headsign||''))}<div class="sub">${esc(clean(leg.from?.name))} → ${esc(clean(leg.to?.name))}${s.agencyName?' · '+esc(s.agencyName):''}</div></h3><button class="icon" id="x" aria-label="Fermer">✕</button></div><ol class="stops">${rows}</ol>`;
     $('#x').onclick=closeSheet;
   }catch(e){panel.innerHTML+=`<p class="err">Trajet indisponible (${esc(e.message)}).</p>`;$('#x').onclick=closeSheet}
 }
@@ -222,7 +223,7 @@ $('#sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 
-renderFavs();
+favs=favs.map(f=>({...f,name:clean(f.name)}));if(cur)cur={...cur,name:clean(cur.name)};renderFavs();
 if(cur){draw();load()}else if(favs.length)openStation(favs[0]);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
