@@ -81,7 +81,7 @@ footer a{color:inherit}
 <nav id="favs" class="chips" aria-label="Gares favorites"></nav>
 <main id="main"><p class="empty">Cherchez une gare, puis touchez l’étoile pour l’ajouter à vos favoris.</p></main>
 <div id="sheet" class="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
-<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.07</div></footer>
+<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.08</div></footer>
 <script>
 const API='https://api.transitous.org/api';
 const $=s=>document.querySelector(s);
@@ -100,11 +100,26 @@ function renderFavs(){
 }
 $('#favs').onclick=e=>{const b=e.target.closest('.chip');if(b)openStation(favs.find(f=>f.id===b.dataset.id))};
 
+const inFrance=m=>m.country?String(m.country).toUpperCase()==='FR':(m.lat>=41.2&&m.lat<=51.3&&m.lon>=-5.6&&m.lon<=9.8);
+async function findStations(v){
+  const qs=[v,'gare '+v,v+' gare'];
+  const rs=await Promise.all(qs.map(q=>get(`/v1/geocode?text=${encodeURIComponent(q)}&type=STOP&language=fr`).catch(()=>[])));
+  const seen=new Map(),nv=norm(v);
+  rs.forEach((r,qi)=>r.forEach((x,i)=>{
+    if(x.type!=='STOP'||!inFrance(x))return;
+    const key=norm(x.name);if(seen.has(key))return;
+    const rail=(x.modes||[]).some(m=>RAIL.test(m)),gare=/\bgare\b/i.test(x.name),hasModes=Array.isArray(x.modes);
+    const nm=norm(x.name),starts=nm.startsWith(nv)||(x.areas||[]).some(a=>norm(a.name)===nv);
+    seen.set(key,{...x,_s:(rail?100:0)+(gare?30:0)+(starts?20:0)-(qi?0:0)-i});
+  }));
+  const all=[...seen.values()];
+  const anyRail=all.some(x=>(x.modes||[]).some(m=>RAIL.test(m)));
+  return all.filter(x=>!anyRail||(x.modes||[]).some(m=>RAIL.test(m))).sort((a,b)=>b._s-a._s).slice(0,12);
+}
 function bindSearch(inp,res,pick){let st;
   inp.oninput=e=>{clearTimeout(st);const v=e.target.value.trim();if(v.length<2){res.hidden=true;return}
     st=setTimeout(async()=>{try{
-      const m=await get(`/v1/geocode?text=${encodeURIComponent(v)}&type=STOP&language=fr`);
-      const list=m.filter(x=>x.type==='STOP').slice(0,8);
+      const list=await findStations(v);
       res.innerHTML=list.length?list.map(x=>{const a=(x.areas||[]).find(a=>a.default)||(x.areas||[])[0];
         return `<button data-id="${esc(x.id)}" data-name="${esc(clean(x.name))}">${esc(clean(x.name))}${a?`<small>${esc(a.name)}</small>`:''}</button>`}).join(''):'<button disabled>Aucune gare trouvée</button>';
       res.hidden=false}catch{res.innerHTML='<button disabled>Recherche indisponible</button>';res.hidden=false}},300)};
