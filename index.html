@@ -29,7 +29,7 @@ input[type=search]:focus{outline:none;border-color:var(--blue)}
 .chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:99px;font:inherit;font-size:.9rem;cursor:pointer}
 .chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .via{margin:4px 0 2px}.via .search{margin-top:6px}.pill{display:inline-flex;align-items:center;gap:6px;background:var(--blue);color:#fff;border-radius:99px;padding:6px 6px 6px 14px;font-weight:600}.pill button{border:0;background:#fff3;color:#fff;border-radius:50%;width:26px;height:26px;font:inherit;cursor:pointer}@media (prefers-color-scheme:dark){.pill{color:#0e1626}.pill button{color:#0e1626;background:#0003}}
-.days{margin-top:6px}.days button{padding:6px;font-size:.9rem}
+.days{margin-top:8px;display:inline-flex;width:auto;padding:2px;gap:2px;background:none;border:1px solid var(--line);border-radius:99px}.days button{flex:none;padding:3px 12px;font-size:.78rem;font-weight:500;border-radius:99px}.days button[aria-selected=true]{background:var(--line);color:var(--ink);box-shadow:none}
 .dot.em{display:flex;align-items:center;justify-content:center;font-size:.95rem;line-height:1;gap:0}.dot.em::after{display:none}.dot.em span{position:relative;background:var(--bg);padding:1px 0}.leg{color:var(--mute);font-size:.8rem;margin:0 0 8px}
 .hint{color:var(--mute);padding:6px 14px;font-size:.9rem}
 main{padding:6px 14px 40px}
@@ -81,7 +81,7 @@ footer a{color:inherit}
 <nav id="favs" class="chips" aria-label="Gares favorites"></nav>
 <main id="main"><p class="empty">Cherchez une gare, puis touchez l’étoile pour l’ajouter à vos favoris.</p></main>
 <div id="sheet" class="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
-<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.08</div></footer>
+<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.10</div></footer>
 <script>
 const API='https://api.transitous.org/api';
 const $=s=>document.querySelector(s);
@@ -101,20 +101,29 @@ function renderFavs(){
 $('#favs').onclick=e=>{const b=e.target.closest('.chip');if(b)openStation(favs.find(f=>f.id===b.dataset.id))};
 
 const inFrance=m=>m.country?String(m.country).toUpperCase()==='FR':(m.lat>=41.2&&m.lat<=51.3&&m.lon>=-5.6&&m.lon<=9.8);
+const isRail=x=>(x.modes||[]).some(m=>RAIL.test(m));
 async function findStations(v){
-  const qs=[v,'gare '+v,v+' gare'];
-  const rs=await Promise.all(qs.map(q=>get(`/v1/geocode?text=${encodeURIComponent(q)}&type=STOP&language=fr`).catch(()=>[])));
-  const seen=new Map(),nv=norm(v);
-  rs.forEach((r,qi)=>r.forEach((x,i)=>{
+  const g=(q,extra='')=>get(`/v1/geocode?text=${encodeURIComponent(q)}&type=STOP&language=fr${extra}`).catch(()=>[]);
+  const nv=norm(v),seen=new Map();
+  const add=(r,bonus,needCity)=>r.forEach((x,i)=>{
     if(x.type!=='STOP'||!inFrance(x))return;
-    const key=norm(x.name);if(seen.has(key))return;
-    const rail=(x.modes||[]).some(m=>RAIL.test(m)),gare=/\bgare\b/i.test(x.name),hasModes=Array.isArray(x.modes);
-    const nm=norm(x.name),starts=nm.startsWith(nv)||(x.areas||[]).some(a=>norm(a.name)===nv);
-    seen.set(key,{...x,_s:(rail?100:0)+(gare?30:0)+(starts?20:0)-(qi?0:0)-i});
-  }));
+    if(needCity&&!(x.areas||[]).some(a=>norm(a.name)===nv))return;
+    const key=norm(x.name),sc=(isRail(x)?100:0)+(x.importance||0)*60+(/\bgare\b/i.test(x.name)?30:0)+(norm(x.name).startsWith(nv)?20:0)+bonus-i;
+    const o=seen.get(key);if(!o||sc>o._s)seen.set(key,{...x,_s:sc})});
+  // 1) noms contenant la saisie
+  const base=await Promise.all([v,'gare '+v,v+' gare'].map(q=>g(q)));
+  base.forEach(r=>add(r,0,false));
+  // 2) toutes les gares de la ville : on repère son centre puis on cherche les gares autour
+  const inCity=[...seen.values()].filter(x=>(x.areas||[]).some(a=>a.default&&norm(a.name)===nv));
+  if(inCity.length){
+    const med=a=>a.sort((p,q)=>p-q)[Math.floor(a.length/2)];
+    const c=`${med(inCity.map(x=>x.lat))},${med(inCity.map(x=>x.lon))}`;
+    const near=await Promise.all(['gare','gare de','gare du','gare saint','station'].map(q=>g(q,`&place=${c}&placeBias=5`)));
+    near.forEach(r=>add(r,10,true));
+  }
   const all=[...seen.values()];
-  const anyRail=all.some(x=>(x.modes||[]).some(m=>RAIL.test(m)));
-  return all.filter(x=>!anyRail||(x.modes||[]).some(m=>RAIL.test(m))).sort((a,b)=>b._s-a._s).slice(0,12);
+  const anyRail=all.some(isRail);
+  return all.filter(x=>!anyRail||isRail(x)).sort((a,b)=>b._s-a._s).slice(0,15);
 }
 function bindSearch(inp,res,pick){let st;
   inp.oninput=e=>{clearTimeout(st);const v=e.target.value.trim();if(v.length<2){res.hidden=true;return}
