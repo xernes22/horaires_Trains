@@ -29,7 +29,7 @@ input[type=search]:focus{outline:none;border-color:var(--blue)}
 .chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:99px;font:inherit;font-size:.9rem;cursor:pointer}
 .chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .via{margin:4px 0 2px}.via .search{margin-top:6px}.pill{display:inline-flex;align-items:center;gap:6px;background:var(--blue);color:#fff;border-radius:99px;padding:6px 6px 6px 14px;font-weight:600}.pill button{border:0;background:#fff3;color:#fff;border-radius:50%;width:26px;height:26px;font:inherit;cursor:pointer}@media (prefers-color-scheme:dark){.pill{color:#0e1626}.pill button{color:#0e1626;background:#0003}}
-.days{margin-top:8px;display:inline-flex;width:auto;padding:2px;gap:2px;background:none;border:1px solid var(--line);border-radius:99px}.days button{flex:none;padding:3px 12px;font-size:.78rem;font-weight:500;border-radius:99px}.days button[aria-selected=true]{background:var(--line);color:var(--ink);box-shadow:none}
+.tabs.days{margin-top:8px;display:inline-flex;width:auto;padding:2px;gap:2px;background:none;border:1px solid var(--line);border-radius:99px}.tabs.days button{flex:none;padding:3px 12px;font-size:.78rem;font-weight:500;border-radius:99px}.tabs.days button[aria-selected=true]{background:var(--line);color:var(--ink);box-shadow:none}
 .dot.em{display:flex;align-items:center;justify-content:center;font-size:.95rem;line-height:1;gap:0}.dot.em::after{display:none}.dot.em span{position:relative;background:var(--bg);padding:1px 0}.leg{color:var(--mute);font-size:.8rem;margin:0 0 8px}
 .hint{color:var(--mute);padding:6px 14px;font-size:.9rem}
 main{padding:6px 14px 40px}
@@ -81,14 +81,14 @@ footer a{color:inherit}
 <nav id="favs" class="chips" aria-label="Gares favorites"></nav>
 <main id="main"><p class="empty">Cherchez une gare, puis touchez l’étoile pour l’ajouter à vos favoris.</p></main>
 <div id="sheet" class="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
-<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.10</div></footer>
+<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.11</div></footer>
 <script>
 const API='https://api.transitous.org/api';
 const $=s=>document.querySelector(s);
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let favs=store.get('favs',[]),cur=store.get('cur',null),dest=null,day=0,mode='dep',railOnly=store.get('rail',true),timer,seq=0;
 const RAIL=/RAIL|LONG_DISTANCE|SUBURBAN/;
-const clean=n=>String(n??'').replace(/^\s*gare\s+(de\s+|d['’]\s*)/i,'').trim();
+const clean=n=>{const t=String(n??'').trim(),r=t.replace(/^gare\s+(de\s+|d['’]\s*)/i,'');return /^(l['’]|la\s|le\s|les\s)/i.test(r)?t:r};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hm=iso=>iso?new Date(iso).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'–';
 const delay=(real,sch)=>real&&sch?Math.round((new Date(real)-new Date(sch))/60000):0;
@@ -113,13 +113,24 @@ async function findStations(v){
   // 1) noms contenant la saisie
   const base=await Promise.all([v,'gare '+v,v+' gare'].map(q=>g(q)));
   base.forEach(r=>add(r,0,false));
-  // 2) toutes les gares de la ville : on repère son centre puis on cherche les gares autour
-  const inCity=[...seen.values()].filter(x=>(x.areas||[]).some(a=>a.default&&norm(a.name)===nv));
-  if(inCity.length){
-    const med=a=>a.sort((p,q)=>p-q)[Math.floor(a.length/2)];
-    const c=`${med(inCity.map(x=>x.lat))},${med(inCity.map(x=>x.lon))}`;
-    const near=await Promise.all(['gare','gare de','gare du','gare saint','station'].map(q=>g(q,`&place=${c}&placeBias=5`)));
-    near.forEach(r=>add(r,10,true));
+  // 2) toutes les gares de la ville : centre de la ville, arrêts de la zone, puis contrôle du type de transport
+  const pts=base.flat().filter(x=>x.type==='STOP'&&inFrance(x)&&(x.areas||[]).some(a=>norm(a.name)===nv));
+  if(pts.length){
+    const med=a=>[...a].sort((p,q)=>p-q)[Math.floor(a.length/2)];
+    const la=med(pts.map(x=>x.lat)),lo=med(pts.map(x=>x.lon)),dl=.05,dn=.075;
+    const box=(a,b,c,d)=>get(`/v1/map/stops?min=${a},${b}&max=${c},${d}`).catch(()=>[]);
+    let st=await box(la-dl,lo-dn,la+dl,lo+dn);
+    if(!st.length)st=await box(la-dl,lo+dn,la+dl,lo-dn);
+    const m=new Map();st.forEach(p=>{const k=norm(p.name),o=m.get(k);if(!o||(p.importance||0)>(o.importance||0))m.set(k,p)});
+    const top=[...m.values()].sort((a,b)=>(b.importance||0)-(a.importance||0)).slice(0,24);
+    const found=await Promise.all(top.map(p=>g(p.name,`&place=${p.lat},${p.lon}&placeBias=10`).then(r=>r.find(x=>x.type==='STOP'&&(x.id===p.stopId||Math.hypot(x.lat-p.lat,x.lon-p.lon)<.003)))));
+    const ok=found.filter(x=>x&&isRail(x)&&(x.areas||[]).some(a=>norm(a.name)===nv));
+    add(ok,15,false);
+    if(!ok.length){
+      const c=`${la},${lo}`;
+      const near=await Promise.all(['gare','gare de','gare du','gare saint','station'].map(q=>g(q,`&place=${c}&placeBias=5`)));
+      near.forEach(r=>add(r,10,true));
+    }
   }
   const all=[...seen.values()];
   const anyRail=all.some(isRail);
@@ -148,7 +159,7 @@ function drawVia(){
     inp.onfocus=()=>{renderOpts();res.hidden=false};inp.oninput=()=>{renderOpts();res.hidden=false};
     res.onclick=e=>{const b=e.target.closest('button[data-id]');if(!b)return;res.hidden=true;dest={id:b.dataset.id,name:b.dataset.name};drawVia();$('#list').innerHTML='<p class="empty">Recherche des trains…</p>';load()}}
 }
-const norm=n=>clean(n).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const norm=n=>String(n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/^gare (?:(?:de la|de l|de|du|des|d|la|le|l) )?/,'').replace(/^(?:l|la|le|les) (?=\S)/,'');
 let destOpts=new Map(),optsBusy=false,optsKey='',optsTok=0;
 function renderOpts(){const res=$('#resd'),inp=$('#qd');if(!res||!inp)return;
   const f=norm(inp.value);
