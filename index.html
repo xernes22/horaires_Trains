@@ -81,13 +81,14 @@ footer a{color:inherit}
 <nav id="favs" class="chips" aria-label="Gares favorites"></nav>
 <main id="main"><p class="empty">Cherchez une gare, puis touchez l’étoile pour l’ajouter à vos favoris.</p></main>
 <div id="sheet" class="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
-<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.11</div></footer>
+<footer>Données horaires : <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> (flux GTFS ouverts, dont SNCF) – fonds de carte et lieux © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.<div style="margin-top:10px">Version 0.12</div></footer>
 <script>
 const API='https://api.transitous.org/api';
 const $=s=>document.querySelector(s);
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let favs=store.get('favs',[]),cur=store.get('cur',null),dest=null,day=0,mode='dep',railOnly=store.get('rail',true),timer,seq=0;
-const RAIL=/RAIL|LONG_DISTANCE|SUBURBAN/;
+const RAIL=/^(RAIL|HIGHSPEED_RAIL|LONG_DISTANCE|NIGHT_RAIL|REGIONAL_RAIL|REGIONAL_FAST_RAIL)$/;
+const isTrain=s=>RAIL.test(s.mode||'')&&!/^RER\b/i.test(s.displayName||s.routeShortName||'');
 const clean=n=>{const t=String(n??'').trim(),r=t.replace(/^gare\s+(de\s+|d['’]\s*)/i,'');return /^(l['’]|la\s|le\s|les\s)/i.test(r)?t:r};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hm=iso=>iso?new Date(iso).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'–';
@@ -226,7 +227,7 @@ async function load(){
   const d0=new Date();d0.setHours(0,0,0,0);d0.setDate(d0.getDate()+day);const d1=new Date(d0);d1.setDate(d1.getDate()+1);
   const start=day?d0.getTime():now-5*60000,end=d1.getTime();
   const k=s=>new Date(arr?(s.place.arrival||s.place.scheduledArrival):(s.place.departure||s.place.scheduledDeparture));
-  const win=r=>(r.stopTimes||[]).filter(s=>(!railOnly||RAIL.test(s.mode||''))&&!(s.cancelled||s.place.cancelled)&&k(s)>=start&&k(s)<=end);
+  const win=r=>(r.stopTimes||[]).filter(s=>(!railOnly||isTrain(s))&&!(s.cancelled||s.place.cancelled)&&k(s)>=start&&k(s)<=end);
   const ask=t=>get(`/v6/stoptimes?stopId=${encodeURIComponent(cur.id)}&n=200&arriveBy=${arr}&time=${encodeURIComponent(new Date(t).toISOString())}`);
   try{
     let items=win(await ask(arr?end:start));
